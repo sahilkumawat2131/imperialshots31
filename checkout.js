@@ -137,89 +137,113 @@ injectCheckbox();
 
 /* ================= ADVANCE PAYMENT ================= */
 
-async function startSecureAdvancePayment() {
+/* ================= ADVANCE PAYMENT - FRONTEND ONLY ================= */
 
+async function startSecureAdvancePayment() {
   const user = auth.currentUser;
+
   if (!user) {
     alert("⚠️ Please login first!");
     return;
   }
 
   try {
+    payBtn.disabled = true;
+    payBtn.innerText = "Processing...";
 
-    const totalAmount = Number(checkoutData.totalAmount || 0);
-    const discount = Number(checkoutData.discount || 0);
-    const netTotal = totalAmount - discount;
-    const advanceAmount = Math.round(netTotal * 0.2);
+    const finalAmount = Number(checkoutData.totalAmount) || originalAmount;
+    const advanceAmount = Math.round(finalAmount * 0.2 * 100); // paise
 
     const options = {
-      key: "rzp_test_ST99xB3PWsb73s", // yaha apna Razorpay Key daalo
-      amount: advanceAmount * 100, // paise me
+      key: "YOUR_RAZORPAY_KEY_ID", // yaha apna Razorpay Key ID daal
+      amount: advanceAmount,
       currency: "INR",
       name: "Imperial Shots",
-      description: "Advance Booking Payment",
-      handler: async function (paymentResponse) {
+      description: "20% Advance Booking Payment",
+      prefill: {
+        name: checkoutData.name || "",
+        email: checkoutData.email || "",
+        contact: checkoutData.phone || ""
+      },
+      notes: {
+        packageName: checkoutData.packageName || "",
+        originalAmount: String(originalAmount || 0),
+        finalAmount: String(finalAmount || 0),
+        advanceAmount: String((finalAmount * 0.2).toFixed(2)),
+        userId: user.uid
+      },
+      theme: {
+        color: "#000000"
+      },
+      modal: {
+        ondismiss: function () {
+          payBtn.disabled = false;
+          payBtn.innerText = "Pay Advance";
+        }
+      },
+      handler: async function (response) {
         try {
-          const finalBookingId = "IMP" + Date.now();
+          const bookingId = "BK" + Date.now();
 
-          // Firebase me booking save
-          await set(ref(db, `bookings/${finalBookingId}`), {
-            bookingID: finalBookingId,
+          const bookingData = {
+            bookingId: bookingId,
             userId: user.uid,
-            ...checkoutData,
-            totalAmount,
-            advanceAmount,
-            paidTotal: advanceAmount,
-            remainingAmount: totalAmount - advanceAmount,
-            paidAdvance: true,
-            paidMid: false,
-            paidFinal: false,
-            status: "advance_paid",
-            createdAt: Date.now(),
-            viewedByAdmin: false
-          });
 
-          // Payment history save
-          await set(ref(db, `bookings/${finalBookingId}/payments/${Date.now()}`), {
-            type: "advance",
-            amount: advanceAmount,
-            paymentId: paymentResponse.razorpay_payment_id,
-            paidAt: Date.now()
-          });
+            packageName: checkoutData.packageName || "",
+            name: checkoutData.name || "",
+            email: checkoutData.email || "",
+            phone: checkoutData.phone || "",
 
-          // Checkout clear
+            eventDate: checkoutData.eventDate || "",
+            eventTime: checkoutData.eventTime || "",
+            eventLocation: checkoutData.eventLocation || "",
+            address: checkoutData.address || "",
+
+            totalAmount: Number(finalAmount.toFixed(2)),
+            originalAmount: Number(originalAmount.toFixed(2)),
+            advanceAmount: Number((finalAmount * 0.2).toFixed(2)),
+            discount: Number(savedAmount.toFixed(2)) || 0,
+            couponCode: checkoutData.couponCode || "",
+
+            paymentStatus: "paid",
+            paymentMode: "razorpay_frontend_only",
+            bookingStatus: "confirmed",
+
+            razorpay_payment_id: response.razorpay_payment_id || "",
+            razorpay_order_id: response.razorpay_order_id || "",
+            razorpay_signature: response.razorpay_signature || "",
+
+            createdAt: Date.now()
+          };
+
+          // user bookings
+          await set(ref(db, `bookings/${user.uid}/${bookingId}`), bookingData);
+
+          // admin side all bookings
+          await set(ref(db, `allBookings/${bookingId}`), bookingData);
+
           sessionStorage.removeItem("checkoutData");
-
-          showPaymentPopup("success");
+          alert("✅ Advance payment successful!");
           window.location.href = "mybookings.html";
 
         } catch (err) {
-          console.error("Payment verification error:", err);
-          alert("Payment verification failed ❌");
+          console.error("Booking save error:", err);
+          alert("Payment done but booking save failed ❌");
+          payBtn.disabled = false;
+          payBtn.innerText = "Pay Advance";
         }
-      },
-      theme: { color: "#000000" }
+      }
     };
 
-    // Razorpay modal open
     const rzp = new Razorpay(options);
     rzp.open();
 
   } catch (err) {
     console.error("Payment Failed:", err);
-    showPaymentPopup("fail");
+    alert("Payment Failed ❌");
+    payBtn.disabled = false;
+    payBtn.innerText = "Pay Advance";
   }
 }
 
-/* 🔹 Pay Button */
-payBtn.addEventListener("click", () => {
-
-  const checkbox = document.getElementById("payAgree");
-
-  if (!checkbox?.checked) {
-    alert("⚠️ Please agree to policy");
-    return;
-  }
-
-  startSecureAdvancePayment();
-});
+payBtn.addEventListener("click", startSecureAdvancePayment);

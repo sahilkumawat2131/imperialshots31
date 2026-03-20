@@ -120,88 +120,102 @@ function renderBookings() {
 /* ================= SECURE PAYMENT ================= */
 async function startSecurePayment(bookingId, paymentType) {
   const user = auth.currentUser;
-  if (!user) { alert("⚠️ Please login first!"); return; }
+
+  if (!user) {
+    alert("⚠️ Please login first!");
+    return;
+  }
 
   try {
-    const bookingRef = ref(db, `bookings/${bookingId}`);
-    const snap = await get(bookingRef);
-    if (!snap.exists()) { alert("Booking not found ❌"); return; }
+    const bookingSnap = await get(ref(db, `bookings/${user.uid}/${bookingId}`));
 
-    const booking = snap.val();
-
-    const total = Number((booking.totalAmount || 0).toString().replace(/,/g, ""));
-    const discount = Number((booking.discount || 0).toString().replace(/,/g, ""));
-    const netTotal = total - discount;
-
-    if (isNaN(netTotal) || netTotal <= 0) {
-      alert("⚠️ Invalid booking amount");
+    if (!bookingSnap.exists()) {
+      alert("Booking not found ❌");
       return;
     }
 
-    let amountToPay = 0;
+    const booking = bookingSnap.val();
 
-    // 🔹 MID = 30%
+    let payAmount = 0;
+    let paymentLabel = "";
+
     if (paymentType === "mid") {
-      amountToPay = Math.ceil(netTotal * 0.3);
+      payAmount = Number(booking.midAmount || 0);
+      paymentLabel = "Mid Payment";
+    } else if (paymentType === "final") {
+      payAmount = Number(booking.finalAmount || 0);
+      paymentLabel = "Final Payment";
+    } else {
+      alert("Invalid payment type ❌");
+      return;
     }
 
-    // 🔹 FINAL = remaining amount (perfect calculation)
-    if (paymentType === "final") {
-      const alreadyPaid = Number(booking.paidTotal || 0);
-      amountToPay = Math.ceil(netTotal - alreadyPaid);
+    if (!payAmount || payAmount <= 0) {
+      alert("Invalid payment amount ❌");
+      return;
     }
-
-    if (amountToPay < 1) amountToPay = 1;
 
     const options = {
-      key: "rzp_test_ST99xB3PWsb73s",
-      amount: amountToPay * 100,
+      key: "YOUR_RAZORPAY_KEY_ID", // apni Razorpay Key ID daal
+      amount: Math.round(payAmount * 100),
       currency: "INR",
       name: "Imperial Shots",
-      description: paymentType === "mid" ? "Mid Payment" : "Final Payment",
+      description: paymentLabel,
 
-      handler: async function(paymentResponse) {
+      prefill: {
+        name: booking.name || "",
+        email: booking.email || "",
+        contact: booking.phone || ""
+      },
+
+      notes: {
+        bookingId: bookingId,
+        paymentType: paymentType,
+        userId: user.uid
+      },
+
+      handler: async function (paymentResponse) {
         try {
-          const paymentsRef = ref(db, `bookings/${bookingId}/payments`);
-
-          await push(paymentsRef, {
-            type: paymentType,
-            amount: amountToPay,
-            paymentId: paymentResponse.razorpay_payment_id,
-            date: Date.now()
-          });
-
-          const updates = {};
+          const updates = {
+            razorpay_payment_id: paymentResponse.razorpay_payment_id || "",
+            razorpay_order_id: paymentResponse.razorpay_order_id || "",
+            razorpay_signature: paymentResponse.razorpay_signature || ""
+          };
 
           if (paymentType === "mid") {
-            updates.paidMid = true;
-            updates.midAmount = amountToPay;
-            updates.paidTotal = (booking.paidTotal || 0) + amountToPay; // 🔥 important
-            updates.remainingAmount = netTotal - updates.paidTotal;
-            updates.status = "mid_paid";
+            updates.midPaid = true;
+            updates.midPaymentStatus = "paid";
+            updates.midPaidAt = Date.now();
           }
 
           if (paymentType === "final") {
-            updates.paidFinal = true;
-            updates.finalAmount = amountToPay;
-            updates.paidTotal = (booking.paidTotal || 0) + amountToPay;
-            updates.remainingAmount = Math.max(0, netTotal - updates.paidTotal);
-            updates.status = "completed";
-            updates.finalPaidDate = Date.now();
+            updates.finalPaid = true;
+            updates.finalPaymentStatus = "paid";
+            updates.finalPaidAt = Date.now();
+            updates.paymentStatus = "paid";
           }
 
-          await update(bookingRef, updates);
+          await update(ref(db, `bookings/${user.uid}/${bookingId}`), updates);
+          await update(ref(db, `allBookings/${bookingId}`), updates);
 
           alert("Payment Successful ✅");
           location.reload();
 
         } catch (err) {
-          console.error("Payment save error:", err);
-          alert("Payment verification failed ❌");
+          console.error("Save payment error:", err);
+          alert("Payment done but saving failed ❌");
         }
       },
 
-      theme: { color: "#000000" }
+      modal: {
+        ondismiss: function () {
+          console.log("Payment popup closed");
+        }
+      },
+
+      theme: {
+        color: "#000000"
+      }
     };
 
     const rzp = new Razorpay(options);
