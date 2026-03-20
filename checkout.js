@@ -155,7 +155,7 @@ async function startSecureAdvancePayment() {
     const advanceAmount = Math.round(finalAmount * 0.2 * 100); // paise
 
     const options = {
-      key: "YOUR_RAZORPAY_KEY_ID", // yaha apna Razorpay Key ID daal
+      key: "rzp_test_STifaXUhKu9uBB", // yaha apna Razorpay Key ID daal
       amount: advanceAmount,
       currency: "INR",
       name: "Imperial Shots",

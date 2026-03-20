@@ -156,7 +156,7 @@ async function startSecurePayment(bookingId, paymentType) {
     }
 
     const options = {
-      key: "YOUR_RAZORPAY_KEY_ID", // apni Razorpay Key ID daal
+      key: "rzp_test_STifaXUhKu9uBB", // apni Razorpay Key ID daal
       amount: Math.round(payAmount * 100),
       currency: "INR",
       name: "Imperial Shots",
